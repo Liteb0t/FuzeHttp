@@ -177,6 +177,8 @@ public:
 		std::println("Server version:   \t{}", server_version);
 		if (database_version) {
 			std::println("Database version: \t{}", database_version.value());
+			if (database_version.value() > server_version)
+				throw std::format("Error: database version {} is newer than server version {}", database_version.value(), server_version);
 			// std::println("Database version: {}", database_version.value());
 			// Migrations::makeMigrations(this->db, database_version.value(), current_version);
 			this->migrations.makeNewMigrations(db, database_version.value(), server_version);
