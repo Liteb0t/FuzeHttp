@@ -128,7 +128,7 @@ public:
 					if (response.empty() || response[0] == 'Y' || response[0] == 'y')
 						migrations_needed = 2;
 					else {
-						std::println("Database migration cancelled by user");
+						throw "Database migration cancelled by user";
 						break;
 					}
 				}

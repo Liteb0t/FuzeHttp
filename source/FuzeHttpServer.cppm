@@ -29,13 +29,13 @@ import FuzeHttp.Utils;
 import FuzeHttp.WebsocketSession;
 
 namespace FuzeHttp {
-	struct ProgramDirectories {
-		std::filesystem::path data;
-		std::filesystem::path media;
-		std::filesystem::path sqlite_file;
-	};
+struct ProgramDirectories {
+	std::filesystem::path data;
+	std::filesystem::path media;
+	std::filesystem::path sqlite_file;
+};
 
-	std::filesystem::path getConfigDirectory(std::filesystem::path program_location, std::optional<std::string> config_file, std::optional<std::string> data_directory_config, const std::string& data_folder_name) {
+std::filesystem::path getConfigDirectory(std::filesystem::path program_location, std::optional<std::string> config_file, std::optional<std::string> data_directory_config, const std::string& data_folder_name) {
 	std::filesystem::path config_path;
 	if (config_file) { // Line set in cmdline options
 		config_path = config_file.value();
@@ -371,6 +371,16 @@ public:
 			store(boost::program_options::parse_command_line(argc, argv, command_line_options), variable_map);
 			boost::program_options::notify(variable_map);
 
+			if (variable_map.count("data_directory"))
+				data_directory_config = data_directory_str;
+			if (variable_map.count("media_directory")) {
+				std::println("media_directory config option found");
+				media_directory_config = media_directory_str;
+			}
+			else
+				std::println("media_directory config option not found");
+			if (variable_map.count("sqlite_database_file"))
+				sqlite_database_file_config = sqlite_database_file_str;
 			if (variable_map.count("config"))
 				config_file = config_file_str;
 			std::filesystem::path config_file_path = getConfigDirectory(program_location, config_file, data_directory_config, data_folder_name);
@@ -393,16 +403,6 @@ public:
 				std::println("{}", current_version);
 				return 2;
 			}
-			if (variable_map.count("data_directory"))
-				data_directory_config = data_directory_str;
-			if (variable_map.count("media_directory")) {
-				std::println("media_directory config option found");
-				media_directory_config = media_directory_str;
-			}
-			else
-				std::println("media_directory config option not found");
-			if (variable_map.count("sqlite_database_file"))
-				sqlite_database_file_config = sqlite_database_file_str;
 			std::optional<ProgramDirectories> program_directories_opt = getProgramDirectories(program_location, data_directory_config, media_directory_config, sqlite_database_file_config, data_folder_name);
 			if (!program_directories_opt) {
 				std::println(std::cerr, "Mediaboard setup was cancelled by the user.");
