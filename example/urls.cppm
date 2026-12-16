@@ -33,12 +33,14 @@ void addURLsToController(FuzeHttp::Controller<shared_state*>* controller) {
 		(verb::get, getChildObject, 					"test", ObjectResolver{}, ChildObjectResolver{})
 		(verb::put, setGroupHeirarchy,					"api", "group_heirarchy")
 		(verb::get, getServerPermissions,				"api", "server", "permissions")
+		/*
 		(verb::post, addServerGroupPermission,			"api", "server", "permissions", "group", int())
 		(verb::put, updateServerGroupPermissions,		"api", "server", "permissions", "group", int())
 		(verb::delete_, deleteServerGroupPermission,	"api", "server", "permissions", "group", int())
 		(verb::post, addServerUserPermission,			"api", "server", "permissions", "user", int())
 		(verb::put, updateServerUserPermissions,		"api", "server", "permissions", "user", int())
 		(verb::delete_, deleteServerUserPermission,		"api", "server", "permissions", "user", int())
+		*/
 		(verb::post, addGroupsToUser,					"api", "user", int(), "add_groups") // TODO move to server/permissions
 		(verb::get, client, 							"api", "user", "client")
 		(verb::get, getUsers,							"api", "users")
@@ -50,5 +52,7 @@ void addURLsToController(FuzeHttp::Controller<shared_state*>* controller) {
 		(verb::post, login, 							"registration", "login")
 		(verb::post, logout,							"registration", "logout")
 		(verb::post, changePassword, 					"registration", "change_password");
+
+	// controller->addView(GenericPermissionObjectViews<Board>, "api", "server", "permissions")
 }
 } //export namespace FuzeHttp::Example

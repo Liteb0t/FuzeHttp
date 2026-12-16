@@ -18,6 +18,24 @@ import FuzeHttp.Utils;
 import FuzeDBI;
 
 export namespace FuzeHttp::Example {
+// TODO move into internal library
+	/*
+class View {
+public:
+	virtual Response GET(Request req)  { return methodNotAllowed(req); }
+	virtual Response POST(Request req) { return methodNotAllowed(req); }
+	virtual Response PUT(Request req)  { return methodNotAllowed(req); }
+	// ...
+private:
+	Response methodNotAllowed(FuzeHttp::Request req) {
+		return {
+			.status = http::status::method_not_allowed
+			// TODO provide list of allowed methods https://datatracker.ietf.org/doc/html/rfc7231.html#section-6.5.5
+		};
+	}
+};
+*/
+
 FuzeHttp::Response showMainPage(shared_state* state, FuzeHttp::Request req) {
 	// TODO handle target decoding in FuzeHttp
 	std::string target = std::string(FuzeHttp::getPathName(FuzeHttp::getDecodedURL(req.message.target())).substr(1));
@@ -43,12 +61,11 @@ FuzeHttp::Response getChildObject(shared_state* state, FuzeHttp::Request req, st
 }
 
 FuzeHttp::Response createGroup(shared_state* state, FuzeHttp::Request req) {
-	std::optional<Client> client = state->getClientIfExists(req);
-	std::print("Client rank: {}", state->getClientRank(client));
+	std::print("Client rank: {}", state->getClientRank(req.client()));
 	std::print("Ordered_groups: {}", state->getOrderedGroups()->size());
-	if (!state->clientHasPermission(client, static_cast<int>(PERMISSION::MANAGE_PERMISSIONS)))
+	if (!state->clientHasPermission(req.client(), static_cast<int>(PERMISSION::MANAGE_PERMISSIONS)))
 		return FuzeHttp::Response{.status = http::status::forbidden, .error_message = "Client lacks permission MANAGE_PERMISSIONS"};
-	else if (state->getClientRank(client) >= state->getOrderedGroups()->size() - 2)
+	else if (state->getClientRank(req.client()) >= state->getOrderedGroups()->size() - 2)
 		return FuzeHttp::Response{.status = http::status::forbidden, .error_message = "Only users within a group with rank above \"Account\" can create groups"};
 	boost::json::object group_json;
 	std::string new_group_name;
@@ -61,7 +78,7 @@ FuzeHttp::Response createGroup(shared_state* state, FuzeHttp::Request req) {
 		std::cerr << error_message << std::endl;
 		return FuzeHttp::Response{.status = http::status::bad_request, .error_message = error_message};
 	}
-	int new_group_rank = state->getClientRank(client) + 1;
+	int new_group_rank = state->getClientRank(req.client()) + 1;
 	/*int new_group_id = */state->addGroup(new_group_name, new_group_rank);
 	return FuzeHttp::Response{
 		.status = http::status::created
@@ -69,10 +86,9 @@ FuzeHttp::Response createGroup(shared_state* state, FuzeHttp::Request req) {
 }
 
 FuzeHttp::Response deleteGroup(shared_state* state, FuzeHttp::Request req, int group_id) {
-	std::optional<Client> client = state->getClientIfExists(req);
 	if (!state->groupExists(group_id))
 		return FuzeHttp::Response{.status = http::status::not_found, .error_message = "Group does not exist."};
-	if (!state->clientHasPermissionForGroup(client, static_cast<int>(PERMISSION::MANAGE_PERMISSIONS), group_id))
+	if (!state->clientHasPermissionForGroup(req.client(), static_cast<int>(PERMISSION::MANAGE_PERMISSIONS), group_id))
 		return FuzeHttp::Response{.status = http::status::forbidden, .error_message = "You lack permission to delete this group."};
 	state->eraseGroup(group_id);
 	return FuzeHttp::Response{
@@ -81,14 +97,13 @@ FuzeHttp::Response deleteGroup(shared_state* state, FuzeHttp::Request req, int g
 }
 
 FuzeHttp::Response removeMemberFromGroup(shared_state* state, FuzeHttp::Request req, int group_id, int account_id) {
-	std::optional<Client> client = state->getClientIfExists(req);
 	if (!state->groupExists(group_id))
 		return FuzeHttp::Response{.status = http::status::not_found, .error_message = "Group does not exist."};
-	if (!state->clientHasPermissionForGroup(client, static_cast<int>(PERMISSION::MANAGE_PERMISSIONS), group_id))
+	if (!state->clientHasPermissionForGroup(req.client(), static_cast<int>(PERMISSION::MANAGE_PERMISSIONS), group_id))
 		return FuzeHttp::Response{.status = http::status::forbidden, .error_message = "You lack permission to delete this group."};
 	if (!state->accountExists(account_id))
 		return FuzeHttp::Response{.status = http::status::not_found, .error_message = std::format("Account {} not found.", account_id)};
-	if (!state->clientHasPermissionForAccount(client, static_cast<int>(PERMISSION::MANAGE_PERMISSIONS), account_id))
+	if (!state->clientHasPermissionForAccount(req.client(), static_cast<int>(PERMISSION::MANAGE_PERMISSIONS), account_id))
 		return FuzeHttp::Response{.status = http::status::forbidden, .error_message = "You lack permission to remove this account from a group."};
 	state->removeUserFromGroup(account_id, group_id);
 	return FuzeHttp::Response{
@@ -106,15 +121,13 @@ FuzeHttp::Response getGroupMembers(shared_state* state, FuzeHttp::Request req, i
 }
 
 FuzeHttp::Response getGroups(shared_state* state, FuzeHttp::Request req) {
-	std::optional<Client> client = state->getClientIfExists(req);
 	return FuzeHttp::Response{
 		.status = http::status::ok,
-		.body = state->dumpAllGroups(client)
+		.body = state->dumpAllGroups(req.client())
 	};
 }
 
 FuzeHttp::Response setGroupHeirarchy(shared_state* state, FuzeHttp::Request req) {
-	std::optional<Client> client = state->getClientIfExists(req);
 	boost::json::object request_json;
 	std::vector<int> new_group_heirarchy;
 	try {
@@ -127,12 +140,12 @@ FuzeHttp::Response setGroupHeirarchy(shared_state* state, FuzeHttp::Request req)
 		std::cerr << "JSON error " << e.what() << std::endl;
 		return FuzeHttp::Response{.status = http::status::bad_request, .error_message = std::format("[setGroupHeirarchy] {}", e.what())};
 	}
-	if (!state->clientHasPermission(client, static_cast<int>(PERMISSION::MANAGE_PERMISSIONS)))
+	if (!state->clientHasPermission(req.client(), static_cast<int>(PERMISSION::MANAGE_PERMISSIONS)))
 		return FuzeHttp::Response{.status = http::status::forbidden, .error_message = "Client lacks permission MANAGE_PERMISSIONS"};
 	if (new_group_heirarchy.size() != state->getOrderedGroups()->size())
 		return FuzeHttp::Response{.status = http::status::bad_request, .error_message = "[setGroupHeirarchy] Number of groups does not match"};
 
-	int client_rank = state->getClientRank(client);
+	int client_rank = state->getClientRank(req.client());
 	std::unordered_set<int> new_group_order_set;
 	// for (const int group_id : *(this->getOrderedGroups())) {
 	for (int group_rank = 0; group_rank < new_group_heirarchy.size(); group_rank++) {
@@ -167,7 +180,6 @@ FuzeHttp::Response setGroupHeirarchy(shared_state* state, FuzeHttp::Request req)
 }
 
 FuzeHttp::Response addGroupsToUser(shared_state* state, FuzeHttp::Request req, int account_id) {
-	std::optional<Client> client = state->getClientIfExists(req);
 	boost::json::object request_json;
 	std::vector<int> groups_to_add;
 	try {
@@ -180,11 +192,11 @@ FuzeHttp::Response addGroupsToUser(shared_state* state, FuzeHttp::Request req, i
 		std::cerr << "JSON error " << e.what() << std::endl;
 		return FuzeHttp::Response{.status = http::status::bad_request, .error_message = std::format("[createMessage] {}", e.what())};
 	}
-	if (!state->clientHasPermission(client, static_cast<int>(PERMISSION::MANAGE_PERMISSIONS)))
+	if (!state->clientHasPermission(req.client(), static_cast<int>(PERMISSION::MANAGE_PERMISSIONS)))
 		return FuzeHttp::Response{.status = http::status::forbidden, .error_message = "Cannot change group heirarchy; permission denied."};
 	if (!state->accountExists(account_id))
 		return FuzeHttp::Response{.status = http::status::not_found, .error_message = std::format("Account {} not found.", account_id)};
-	int client_rank = state->getClientRank(client);
+	int client_rank = state->getClientRank(req.client());
 	for (int group_id : groups_to_add) {
 		if (client_rank >= state->getGroupRank(group_id))
 			return FuzeHttp::Response{.status = http::status::forbidden, .error_message = std::format("You do not have permission for group {}.", group_id)};
@@ -204,6 +216,7 @@ FuzeHttp::Response getServerPermissions(shared_state* state, FuzeHttp::Request r
 	};
 }
 
+/*
 FuzeHttp::Response addServerGroupPermission(shared_state* state, FuzeHttp::Request req, int group_id) {
 	std::optional<Client> client = state->getClientIfExists(req);
 	if (!state->clientHasPermissionForGroup(client, static_cast<int>(PERMISSION::MANAGE_PERMISSIONS), group_id))
@@ -301,9 +314,9 @@ FuzeHttp::Response deleteServerUserPermission(shared_state* state, FuzeHttp::Req
 		.status = http::status::ok
 	};
 }
+*/
 
 FuzeHttp::Response client(shared_state* state, FuzeHttp::Request req) {
-	std::optional<Client> client = state->getClientIfExists(req);
 	// if (client) {
 	// 	std::cout << "CLIENT FOUND ";
 	// 	if (client.value().account_id)
@@ -313,9 +326,9 @@ FuzeHttp::Response client(shared_state* state, FuzeHttp::Request req) {
 		.status = http::status::ok,
 		.json = {{
 			{"server_permissions", {
-				{"manage_permissions", state->clientHasPermission(client, static_cast<int>(PERMISSION::MANAGE_PERMISSIONS))},
-				{"create_thread", state->clientHasPermission(client, static_cast<int>(PERMISSION::CREATE_THREAD))},
-				{"upload_file", state->clientHasPermission(client, static_cast<int>(PERMISSION::UPLOAD_FILE))}
+				{"manage_permissions", state->clientHasPermission(req.client(), static_cast<int>(PERMISSION::MANAGE_PERMISSIONS))},
+				{"create_thread", state->clientHasPermission(req.client(), static_cast<int>(PERMISSION::CREATE_THREAD))},
+				{"upload_file", state->clientHasPermission(req.client(), static_cast<int>(PERMISSION::UPLOAD_FILE))}
 			}},
 			{"has_cookie", req.message.find("Cookie") != req.message.end()}
 		}}
@@ -323,13 +336,12 @@ FuzeHttp::Response client(shared_state* state, FuzeHttp::Request req) {
 }
 
 FuzeHttp::Response getUsers(shared_state* state, FuzeHttp::Request req) {
-	std::optional<Client> client = state->getClientIfExists(req);
 	return FuzeHttp::Response{
 		.status = http::status::ok,
 		.headers = {{
-			{"Client-Rank", std::to_string(state->getClientRank(client))}
+			{"Client-Rank", std::to_string(state->getClientRank(req.client()))}
 		}},
-		.body = state->dumpAllUsers(client)
+		.body = state->dumpAllUsers(req.client())
 	};
 }
 

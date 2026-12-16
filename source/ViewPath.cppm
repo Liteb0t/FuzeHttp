@@ -7,13 +7,13 @@ module;
 #include <expected>
 #include <filesystem>
 #include <print>
+export module FuzeHttp.ViewPath;
 import FuzeHttp.Core;
 import FuzeHttp.Utils;
 import FuzeHttp.PermissionObject;
 import FuzeHttp.Request;
 import FuzeHttp.Response;
 import FuzeHttp.Resolver;
-export module FuzeHttp.ViewPath;
 
 export namespace FuzeHttp {
 
