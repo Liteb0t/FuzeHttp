@@ -92,6 +92,14 @@ public:
 	virtual int getAccountRank(int account_id) const = 0;
 	virtual int getGroupRank(int group_id) const = 0;
 	virtual const std::unordered_map<int, Account>& getAccounts() const = 0;
+	struct PermissionConfirmationToken {
+		std::unordered_set<int> validated_permissions;
+	};
+	PermissionConfirmationToken clientHasPermissionValidated(const std::optional<Client>& client, int permission, PermissionConfirmationToken&& token = {}) const {
+		if (clientHasPermission(client, permission))
+			token.validated_permissions.insert(permission);
+		return token;
+	}
 	bool clientHasPermission(const std::optional<Client>& client, int permission) const {
 		std::lock_guard<std::mutex> lock(permission_mutex);
 		return clientHasPermissionUnlocked(client, permission);
@@ -388,10 +396,14 @@ public:
 		else
 			return true;
 	}
+	const Group* getGroup(int group_id) const {
+		std::lock_guard<std::mutex> lock(permission_mutex);
+		return this->getGroupUnlocked(group_id);
+	}
 	// PermissionManager is the highest level, so there is no parent to inherit from
 	bool passInheritedPermissionForGroup(bool inherited_permission, int permission, int group_id) const override { return inherited_permission; }
 	bool passInheritedPermissionForAccount( bool inherited_permission, int permission, int account_id ) const override { return inherited_permission; }
-	const std::optional<int> owner_id;
+	// const std::optional<int> owner_id;
 protected:
 	std::vector<int> getOrderedGroupsContainingMemberUnlocked(int user_id) const override {
 		std::vector<int> ordered_groups_containing_member;
@@ -401,10 +413,6 @@ protected:
 				ordered_groups_containing_member.push_back(group_id);
 		}
 		return ordered_groups_containing_member;
-	}
-	const Group* getGroup(int group_id) const {
-		std::lock_guard<std::mutex> lock(permission_mutex);
-		return this->getGroupUnlocked(group_id);
 	}
 	const Group* getGroupUnlocked(int group_id) const {
 		return &(this->groups.at(group_id));
@@ -549,7 +557,6 @@ public:
 	PermissionManagedObject(PermissionObjectBase* parent_object, FuzeDBI::Connection* db)
 			: PermissionObjectBase(db), parent_object(parent_object) {
 	}
-	bool isOwnedBy(const Client& client) const;
 	const std::vector<int>* getOrderedGroups() const override {
 		return this->parent_object->getOrderedGroups();
 	}
@@ -577,6 +584,8 @@ public:
 	bool passInheritedPermissionForAccount(bool inherited_permission, int permission, int account_id) const override {
 		return this->parent_object->passPermissionForAccount(inherited_permission, permission, account_id);
 	}
+	// int author_client_id;
+	// std::chrono::time_point<std::chrono::system_clock> created_at;
 private:
 	int getClientRankUnlocked(const std::optional<Client>& client) const override {
 		return this->parent_object->getClientRankUnlocked(client);

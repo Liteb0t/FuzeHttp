@@ -14,6 +14,7 @@ export module FuzeHttp.State;
 import FuzeDBI;
 import FuzeHttp.Core;
 import FuzeHttp.Migrations;
+import FuzeHttp.PermissionObject;
 import FuzeHttp.Request;
 import FuzeHttp.Secret;
 import FuzeHttp.Utils;
@@ -131,6 +132,7 @@ public:
 		std::cout << "[shared_state] Cleared " << initial_number_of_sessions - this->sessions.size() << " expired sessions." << std::endl;
 	}
 	const std::filesystem::path& getDocumentRoot() const { return document_root; }
+	const std::filesystem::path& getDocumentCacheRoot() const { return document_cache_root; }
 	const Secret* secret() const { return unique_secret.get(); }
 	// void websocketJoin (FuzeHttp::WebsocketSession* session) {
 	// 	std::lock_guard<std::mutex> lock(mutex);
@@ -188,6 +190,7 @@ public:
 	std::string server_version;
 	std::filesystem::path program_location;
 	std::filesystem::path document_root;
+	std::filesystem::path document_cache_root;
 	std::filesystem::path media_location;
 	std::unordered_map<std::string /*target*/, std::string /*etag*/> manifest_frontend_etags;
 	std::unordered_map<std::string, std::string> busted_target_to_target;
@@ -215,6 +218,7 @@ protected:
 	std::unordered_map<int, Client> clients;
 	std::unordered_map<std::string /*key_base64*/, Session> sessions;
 	std::unordered_map<std::string /*key_base64*/, Invite> invites;
+	// std::unordered_map<int, std::unique_ptr<PermissionManagedObject>> permission_objects;
 	// Keep a list of all the websocket-connected clients
 	// std::unordered_set<FuzeHttp::WebsocketSession*> websocket_sessions;
 	// std::unordered_map<std::filesystem::path, std::string> document_etags;

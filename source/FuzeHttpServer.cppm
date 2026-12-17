@@ -35,262 +35,15 @@ struct ProgramDirectories {
 	std::filesystem::path sqlite_file;
 };
 
-std::filesystem::path getConfigDirectory(std::filesystem::path program_location, std::optional<std::string> config_file, std::optional<std::string> data_directory_config, const std::string& data_folder_name) {
-	std::filesystem::path config_path;
-	if (config_file) { // Line set in cmdline options
-		config_path = config_file.value();
-	}
-	// XDG_DATA_HOME directories are only used in the AppImage distribution. Maybe change in the future.
-	else if (std::getenv("APPDIR")) {
-		if (data_directory_config)
-			config_path = std::filesystem::path(data_directory_config.value()) / "config.ini";
-		else if (const char* xdg_data_home = std::getenv("XDG_DATA_HOME"))
-			config_path = std::filesystem::path(xdg_data_home) / data_folder_name / "config.ini";
-		else if (const char* unix_home = std::getenv("HOME"))
-			config_path = std::filesystem::path(unix_home) / ".local" / "share" / data_folder_name / "config.ini";
+std::filesystem::path getConfigDirectory(std::filesystem::path program_location, std::optional<std::string> config_file, std::optional<std::string> data_directory_config, const std::string& data_folder_name);
 
-		if (!std::filesystem::exists(config_path)) {
-			std::filesystem::path data_directory = std::filesystem::absolute(program_location / ".." / "share" / data_folder_name); // To match Unix
+std::optional<ProgramDirectories> getProgramDirectories(std::filesystem::path program_location, std::optional<std::string> data_directory_config, std::optional<std::string> media_directory_config, std::optional<std::string> sqlite_database_file_config, const std::string& data_folder_name);
 
-			std::println("Copying config.ini from AppImage to {}", config_path.string());
-			if (!std::filesystem::exists(data_directory / "config.ini"))
-				throw std::runtime_error("config.ini not found in AppImage data directory.");
-			else {
-				std::filesystem::create_directories(config_path.parent_path());
-				std::filesystem::copy(data_directory / "config.ini", config_path);
-			}
-		}
-	}
-	else if (data_directory_config) {
-		config_path = std::filesystem::path(data_directory_config.value()) / "config.ini";
-	}
-	else {
-		config_path = std::filesystem::absolute(program_location / ".." / "share" / data_folder_name / "config.ini");
-	}
-	return config_path;
-}
-
-std::optional<ProgramDirectories> getProgramDirectories(std::filesystem::path program_location, std::optional<std::string> data_directory_config, std::optional<std::string> media_directory_config, std::optional<std::string> sqlite_database_file_config, const std::string& data_folder_name) {
-	std::filesystem::path data_directory; // Typically in ~/.local/share/FuzeMediaboard, except for AppImage
-	std::filesystem::path writeable_directory; // Different from data_directory in AppImage
-	// std::filesystem::path config_file; // Different from data_directory in AppImage
-	// Get the path to this program, so files can be read/written relative to the executable
-	if (data_directory_config)
-		writeable_directory = data_directory_config.value();
-	else if (std::getenv("APPDIR")) {
-		if (const char* xdg_data_home = std::getenv("XDG_DATA_HOME"))
-			writeable_directory = std::filesystem::path(xdg_data_home) / data_folder_name;
-		else if (const char* unix_home = std::getenv("HOME"))
-			writeable_directory = std::filesystem::path(unix_home) / ".local" / "share" / data_folder_name;
-		else
-			throw std::runtime_error("Running from AppImage requires XDG_DATA_HOME or HOME environment variables.");
-	}
-	else
-		writeable_directory = std::filesystem::absolute(program_location / ".." / "share" / data_folder_name); // For development
-
-
-	std::filesystem::create_directories(writeable_directory);
-	// std::filesystem::create_directories(config_file.parent_path());
-
-	if (std::getenv("APPDIR")) {
-		data_directory = std::filesystem::absolute(program_location / ".." / "share" / data_folder_name); // To match Unix
-		// if (!std::filesystem::exists(config_file)) {
-		// 	std::println("Copying config.ini from AppImage");
-		// 	std::filesystem::copy(data_directory / "config.ini", config_file);
-		// }
-	}
-	else {
-		data_directory = writeable_directory;
-	}
-	std::filesystem::path sqlite_file;
-	if (sqlite_database_file_config) {
-		sqlite_file = sqlite_database_file_config.value();
-		if (std::filesystem::is_directory(sqlite_file))
-			sqlite_file += "mediaboard_sqlite_data.db";
-	}
-	else
-		sqlite_file = writeable_directory / "sqlite_data.db";
-	std::filesystem::path media_directory;
-	if (media_directory_config)
-		media_directory = media_directory_config.value();
-	else
-		media_directory = writeable_directory / "media";
-	std::filesystem::create_directories(media_directory / "thumbnails");
-	return ProgramDirectories{
-		.data = data_directory,
-		.media = media_directory,
-		.sqlite_file = sqlite_file
-	};
-}
-
-// Mysteriously doesnt link when placed in cpp file
-inline void applyOptionsToTemplates(const std::vector<std::unique_ptr<ProgramOptionBase>>& options, const std::filesystem::path& document_root, const std::unordered_map<std::string /*target*/, std::string /*etag*/>& manifest_frontend_etags){
-	// std::println("Adding options to templates...");
-	for (auto& option : options) {
-		if (option->includeInFrontend())
-			std::println("{} :: {}", option->token, option->string());
-	}
-	for (const std::filesystem::directory_entry& dir_entry : std::filesystem::recursive_directory_iterator(document_root)) {
-		if (!std::filesystem::is_regular_file(dir_entry))
-			continue;
-		int file_extension_index;
-		if ((file_extension_index = dir_entry.path().filename().string().rfind(".")) == -1) {
-			file_extension_index = dir_entry.path().filename().string().size();
-		}
-		if (!dir_entry.path().filename().string().substr(0, file_extension_index).ends_with(".template"))
-			continue;
-		// std::println("[applyOptionsToTemplates] path: {}", dir_entry.path().string());
-		std::ifstream file_template_stream(dir_entry.path());
-		std::string out_filename = dir_entry.path().filename().string().substr(0, file_extension_index - sizeof(".template")+1) + ".GENERATED" + dir_entry.path().filename().string().substr(file_extension_index);
-		// if (out_filename.starts_with('_'))
-		// 	out_filename = out_filename.substr(1);
-		// std::println(" ->{} ", out_filename);
-		std::ofstream file_output_stream(dir_entry.path().parent_path() / out_filename);
-		std::string file_line;
-		while (std::getline(file_template_stream, file_line)) {
-			for (auto& option : options) {
-				if (option->includeInFrontend())
-					boost::replace_all(file_line, std::format("CONFIG_{}", option->token), option->string());
-			}
-			if (size_t file_token_i; (file_token_i = file_line.find("FILE_")) != std::string::npos) {
-				size_t file_token_value_i = file_token_i + sizeof "FILE_";
-				// std::println("{}", file_line[file_token_value_i]);
-				if (file_line[file_token_value_i - 1] != '"')
-					throw std::runtime_error("FILE_ macro requires \" characters around path");
-				size_t closing_index = file_line.find('"', file_token_value_i);
-				// std::println("{}", file_line[closing_index]);
-				if (closing_index == std::string::npos)
-					throw std::runtime_error("FILE_ macro missing closing \" character");
-				std::string file_token_value = file_line.substr(file_token_value_i, closing_index - file_token_value_i);
-				// std::println("file_token_value: {}", file_token_value);
-				std::filesystem::path file_token_path = file_token_value;
-				// std::println("file_token_path: {}", file_token_value);
-				std::filesystem::path resolved_file_token_path = dir_entry.path().parent_path() / file_token_path;
-				// std::println("resolved_file_token_path: {}", resolved_file_token_path.string());
-				std::filesystem::path proximate_file_token_path = std::filesystem::proximate(resolved_file_token_path, document_root);
-				if (auto it = manifest_frontend_etags.find(proximate_file_token_path.string()); it != manifest_frontend_etags.end()) {
-					// std::println("Found manifest etag! {}", it->second);
-					file_line.erase(file_token_i, closing_index+1 - file_token_i);
-					file_line.insert(file_token_i, insertExtensionToFileName(file_token_value, it->second));
-				}
-				else
-					throw std::runtime_error(std::format("Etag not found\nPath: {}\n Line: {}", proximate_file_token_path.string(), file_line));
-
-
-				// std::filesystem::path proximate_file_token_path = std::filesystem::proximate(file_token_path);
-				// std::println("resolved_file_token_path: {}", resolved_file_token_path.string());
-				// TODO replace file_token_value with cache-busted version by finding path from map
-				// std::filesystem::path dependency_path = file_token_value;
-			}
-			file_output_stream << file_line << std::endl;
-		}
-		file_output_stream.close();
-		file_template_stream.close();
-	}
-	std::println("Done.");
-}
 void writeManifest(std::unordered_map<std::string /*target*/, std::string /*etag*/>& manifest_frontend_etags,
 	std::unordered_map<std::string, std::string>* busted_target_to_target,
-	std::string& frontend_etag, const std::filesystem::path& document_root, std::filesystem::path manifest_file, const ProgramOptions& additional_options) {
-	// manifest_frontend_etags maps existing relative_path (string) to etag
-	std::optional<std::string> old_combined_hash;
-	bool is_read_only = std::getenv("APPDIR");
-	if (is_read_only) std::println("APPDIR found. Will not write new manifest.json");
-	else              std::println("APPDIR not found, but that's okay. Will write manifest.json");
-	if (std::filesystem::exists(manifest_file)) {
-		std::println("Foound manifest file");
-		std::ifstream manifest_json_in(manifest_file);
-		std::string file_line, json_as_str;
-		while (std::getline(manifest_json_in, file_line))
-			json_as_str += file_line;
-		boost::json::object manifest_obj = boost::json::parse(json_as_str).as_object();
-		for (const auto& frontend_json_entry : manifest_obj.at("frontend").as_object()) {
-			std::filesystem::path frontend_file_path = std::string(frontend_json_entry.key());
-			if (!std::filesystem::is_regular_file(document_root / frontend_file_path))
-				continue;
-			if (fileNameEndsWith(frontend_file_path.filename(), ".template"))
-				continue;
-			if (fileNameEndsWith(frontend_file_path.filename(), ".GENERATED"))
-				continue;
-			// std::filesystem::path frontend_file_path = std::filesystem::proximate(frontend_file.path(), document_root);
-			if (!manifest_frontend_etags.contains(frontend_file_path.string()))
-				manifest_frontend_etags.emplace(std::string(frontend_json_entry.key()), frontend_json_entry.value().as_string());
-		}
-		old_combined_hash = manifest_obj.at("combined_hash").as_string();
-	}
-	else
+	std::string& frontend_etag, const std::filesystem::path& document_root, const std::filesystem::path& document_cache_root, std::filesystem::path manifest_file, const ProgramOptions& additional_options);
 
-		std::println("NOT Foound manifest file");
-	// create manifest JSON OBJECT
-	// All frontend files except GENERATED are added to manifest. To detect changes the manifest JSON in memory and the previously used one in the filesystem are hashed; if the hashes are not equal, we know there was a change.
-	boost::json::object manifest_obj, manifest_frontend_json_obj, manifest_options_json_obj;
-	for (const auto& frontend_file : std::filesystem::recursive_directory_iterator(document_root)) {
-		// Should loop through the directory recursively and see if theres any new files not in the manifest. Indeed, there may be no manifest at all yet.
-		// Remember, only non-template, and non-GENERAted allowed in manifest
-		if (!std::filesystem::is_regular_file(frontend_file))
-			continue;
-		if (fileNameEndsWith(frontend_file.path().filename(), ".GENERATED"))
-			continue;
-		// if (fileNameEndsWith(frontend_file.path().filename(), ".template"))
-		// 	continue;
-		std::string new_etag = getEtagFromFile(frontend_file);
-		std::filesystem::path frontend_file_path = std::filesystem::proximate(frontend_file.path(), document_root);
-		if (!manifest_frontend_etags.contains(frontend_file_path.string())) {
-			manifest_frontend_etags.emplace(frontend_file_path.string(), new_etag);
-		}
-		else {
-			if (!is_read_only)
-				manifest_frontend_etags.at(frontend_file_path.string()) = new_etag; // set ETAG, maybe be new or may be old, on existing manifest.json entry.
-			// std::string old_etag = manifest_frontend_etags.at(frontend_file_path.string()); // grabs the etag from the old manifest.json
-		}
-		if (!is_read_only)
-			manifest_frontend_json_obj.emplace(frontend_file_path.string(), new_etag);
-	}
-
-	std::println("manifest_frontend_etags:");
-	for (const auto& target : manifest_frontend_etags) {
-		busted_target_to_target->emplace(FuzeHttp::insertExtensionToFileName(target.first, target.second), target.first);
-		std::println("{} :: {}", target.first, target.second);
-	}
-	if (!is_read_only) {
-		for (const auto& option : additional_options.get()) {
-			if (option->includeInFrontend())
-				manifest_options_json_obj.emplace(option->token, option->string());
-		}
-		// options are hashed, because frontend templates might use their CONFIG_... values
-		std::string options_hash = getHash<boost::hash2::md5_128>(boost::json::serialize(manifest_options_json_obj));
-		std::string frontend_hash = getHash<boost::hash2::md5_128>(boost::json::serialize(manifest_frontend_json_obj));
-		frontend_etag = frontend_hash;
-		std::string new_combined_hash = getHash<boost::hash2::md5_128>(options_hash + frontend_hash);
-		manifest_obj.emplace("frontend", manifest_frontend_json_obj);
-		manifest_obj.emplace("combined_hash", new_combined_hash);
-		std::string new_json_as_str = boost::json::serialize(manifest_obj);
-		std::ofstream manifest_json_out(manifest_file);
-		manifest_json_out.write(new_json_as_str.c_str(), new_json_as_str.length());
-		if (!old_combined_hash || (old_combined_hash.value() != new_combined_hash))
-			FuzeHttp::applyOptionsToTemplates(additional_options.get(), document_root, manifest_frontend_etags);
-		else
-			std::println("No changes to frontend detected.");
-	}
-	std::println("done.");
-} // writeManifest
-std::unordered_set<std::string> getFilesGeneratedFromTemplates(const std::filesystem::path& document_root) {
-	std::unordered_set<std::string> files_generated_from_templates;
-	for (const auto& frontend_file : std::filesystem::recursive_directory_iterator(document_root)) {
-		if (!std::filesystem::is_regular_file(frontend_file))
-			continue;
-		std::filesystem::path frontend_file_path = std::filesystem::proximate(frontend_file.path(), document_root);
-
-		if (fileNameEndsWith(frontend_file_path.filename(), ".GENERATED")) {
-			files_generated_from_templates.emplace(
-				frontend_file_path.string().substr(0, frontend_file_path.string().rfind(".GENERATED")) +
-				frontend_file_path.string().substr(frontend_file_path.string().rfind('.')));
-		}
-	}
-	for (const std::string& target : files_generated_from_templates)
-			std::println("Target to file generated from template: {}", target);
-	return files_generated_from_templates;
-} // getFilesGeneratedFromTemplates()
+std::unordered_set<std::string> getFilesGeneratedFromTemplates(const std::filesystem::path& document_cache_root);
 } // namespace FuzeHttp
 
 export namespace FuzeHttp {
@@ -373,14 +126,6 @@ public:
 
 			if (variable_map.count("data_directory"))
 				data_directory_config = data_directory_str;
-			if (variable_map.count("media_directory")) {
-				std::println("media_directory config option found");
-				media_directory_config = media_directory_str;
-			}
-			else
-				std::println("media_directory config option not found");
-			if (variable_map.count("sqlite_database_file"))
-				sqlite_database_file_config = sqlite_database_file_str;
 			if (variable_map.count("config"))
 				config_file = config_file_str;
 			std::filesystem::path config_file_path = getConfigDirectory(program_location, config_file, data_directory_config, data_folder_name);
@@ -394,6 +139,14 @@ public:
 			else {
 				std::println("Could not find config.ini file. Default options will be used.");
 			}
+			if (variable_map.count("media_directory")) {
+				std::println("media_directory config option found");
+				media_directory_config = media_directory_str;
+			}
+			else
+				std::println("media_directory config option not found");
+			if (variable_map.count("sqlite_database_file"))
+				sqlite_database_file_config = sqlite_database_file_str;
 
 			if (variable_map.count("help")) {
 				std::cout << command_line_options << std::endl;
@@ -445,6 +198,9 @@ public:
 
 			// this->media_location = program_directories.media;
 			this->document_root = program_directories.data / "frontend";
+			std::filesystem::path document_cache_root = program_directories.media / "document_cache";
+			std::println("Set document_cache_root: \t{}", document_cache_root.string());
+			std::filesystem::create_directories(document_cache_root);
 			// std::filesystem::path template_root = program_directories.data / "frontend" / "templates";
 			// boost::bimap<std::string, std::string> path_to_busted_path;
 			// std::unordered_map<std::string, std::filesystem::path> busted_target_to_path;
@@ -456,9 +212,9 @@ public:
 			std::unordered_map<std::string /*target*/, std::string /*etag*/> manifest_frontend_etags;
 			std::unordered_map<std::string, std::string> busted_target_to_target;
 			std::string frontend_etag; // Changes when any frontend file changes, ensuring client refreshes cache.
-			writeManifest(manifest_frontend_etags, &busted_target_to_target, frontend_etag, document_root, program_directories.data / "manifest.json", additional_options);
+			writeManifest(manifest_frontend_etags, &busted_target_to_target, frontend_etag, document_root, document_cache_root, program_directories.data / "manifest.json", additional_options);
 			std::print("Populating files_generated_from_templates... ");
-			std::unordered_set<std::string> files_generated_from_templates = getFilesGeneratedFromTemplates(document_root);
+			std::unordered_set<std::string> files_generated_from_templates = getFilesGeneratedFromTemplates(document_cache_root);
 			if (variable_map.count("generate_manifest"))
 				return 0; // we done did what we need do lol
 
@@ -474,6 +230,7 @@ public:
 			state->program_location = program_location;
 			state->server_version = current_version;
 			state->document_root = document_root;
+			state->document_cache_root = document_cache_root;
 			state->setSecretFromEnvironmentVariable(environment_variable_for_secret, secret_required);
 			state->media_location = program_directories.media;
 			state->busted_target_to_target = std::move(busted_target_to_target);
@@ -601,4 +358,279 @@ private:
 	// FuzeHttp::StateBase* state;
 	const unsigned short threads = 1;
 };
-} // namespace FuzeHttp
+} // export namespace FuzeHttp
+
+module :private;
+namespace FuzeHttp {
+std::filesystem::path getConfigDirectory(std::filesystem::path program_location, std::optional<std::string> config_file, std::optional<std::string> data_directory_config, const std::string& data_folder_name) {
+	std::filesystem::path config_path;
+	if (config_file) { // Line set in cmdline options
+		config_path = config_file.value();
+	}
+	// XDG_DATA_HOME directories are only used in the AppImage distribution. Maybe change in the future.
+	else if (std::getenv("APPDIR")) {
+		if (data_directory_config)
+			config_path = std::filesystem::path(data_directory_config.value()) / "config.ini";
+		else if (const char* xdg_data_home = std::getenv("XDG_DATA_HOME"))
+			config_path = std::filesystem::path(xdg_data_home) / data_folder_name / "config.ini";
+		else if (const char* unix_home = std::getenv("HOME"))
+			config_path = std::filesystem::path(unix_home) / ".local" / "share" / data_folder_name / "config.ini";
+
+		if (!std::filesystem::exists(config_path)) {
+			std::filesystem::path data_directory = std::filesystem::absolute(program_location / ".." / "share" / data_folder_name); // To match Unix
+
+			std::println("Copying config.ini from AppImage to {}", config_path.string());
+			if (!std::filesystem::exists(data_directory / "config.ini"))
+				throw std::runtime_error("config.ini not found in AppImage data directory.");
+			else {
+				std::filesystem::create_directories(config_path.parent_path());
+				std::filesystem::copy(data_directory / "config.ini", config_path);
+			}
+		}
+	}
+	else if (data_directory_config) {
+		config_path = std::filesystem::path(data_directory_config.value()) / "config.ini";
+	}
+	else {
+		config_path = std::filesystem::absolute(program_location / ".." / "share" / data_folder_name / "config.ini");
+	}
+	return config_path;
+}
+
+std::optional<ProgramDirectories> getProgramDirectories(std::filesystem::path program_location, std::optional<std::string> data_directory_config, std::optional<std::string> media_directory_config, std::optional<std::string> sqlite_database_file_config, const std::string& data_folder_name) {
+	std::filesystem::path data_directory; // Typically in ~/.local/share/FuzeMediaboard, except for AppImage
+	std::filesystem::path writeable_directory; // Different from data_directory in AppImage
+	// std::filesystem::path config_file; // Different from data_directory in AppImage
+	// Get the path to this program, so files can be read/written relative to the executable
+	if (data_directory_config)
+		writeable_directory = data_directory_config.value();
+	else if (std::getenv("APPDIR")) {
+		if (const char* xdg_data_home = std::getenv("XDG_DATA_HOME"))
+			writeable_directory = std::filesystem::path(xdg_data_home) / data_folder_name;
+		else if (const char* unix_home = std::getenv("HOME"))
+			writeable_directory = std::filesystem::path(unix_home) / ".local" / "share" / data_folder_name;
+		else
+			throw std::runtime_error("Running from AppImage requires XDG_DATA_HOME or HOME environment variables.");
+	}
+	else
+		writeable_directory = std::filesystem::absolute(program_location / ".." / "share" / data_folder_name); // For development
+
+
+	std::filesystem::create_directories(writeable_directory);
+	// std::filesystem::create_directories(config_file.parent_path());
+
+	if (std::getenv("APPDIR")) {
+		data_directory = std::filesystem::absolute(program_location / ".." / "share" / data_folder_name); // To match Unix
+		// if (!std::filesystem::exists(config_file)) {
+		// 	std::println("Copying config.ini from AppImage");
+		// 	std::filesystem::copy(data_directory / "config.ini", config_file);
+		// }
+	}
+	else {
+		data_directory = writeable_directory;
+	}
+	std::filesystem::path sqlite_file;
+	if (sqlite_database_file_config) {
+		sqlite_file = sqlite_database_file_config.value();
+		if (std::filesystem::is_directory(sqlite_file))
+			sqlite_file += "mediaboard_sqlite_data.db";
+	}
+	else
+		sqlite_file = writeable_directory / "sqlite_data.db";
+	std::filesystem::path media_directory;
+	if (media_directory_config)
+		media_directory = media_directory_config.value();
+	else
+		media_directory = writeable_directory / "media";
+	std::filesystem::create_directories(media_directory / "thumbnails");
+	return ProgramDirectories{
+		.data = data_directory,
+		.media = media_directory,
+		.sqlite_file = sqlite_file
+	};
+}
+
+// Mysteriously doesnt link when placed in cpp file
+inline void applyOptionsToTemplates(const std::vector<std::unique_ptr<ProgramOptionBase>>& options, const std::filesystem::path& document_root, const std::filesystem::path& document_cache_root, const std::unordered_map<std::string /*target*/, std::string /*etag*/>& manifest_frontend_etags){
+	std::println("Adding options to templates...");
+	for (auto& option : options) {
+		if (option->includeInFrontend())
+			std::println("{} :: {}", option->token, option->string());
+	}
+	for (const std::filesystem::directory_entry& dir_entry : std::filesystem::recursive_directory_iterator(document_root)) {
+		if (!std::filesystem::is_regular_file(dir_entry))
+			continue;
+		int file_extension_index;
+		if ((file_extension_index = dir_entry.path().filename().string().rfind(".")) == -1) {
+			file_extension_index = dir_entry.path().filename().string().size();
+		}
+		if (!dir_entry.path().filename().string().substr(0, file_extension_index).ends_with(".template"))
+			continue;
+		std::println("[applyOptionsToTemplates] path: {}", dir_entry.path().string());
+		std::ifstream file_template_stream(dir_entry.path());
+		std::string out_filename = dir_entry.path().filename().string().substr(0, file_extension_index - sizeof(".template")+1) + ".GENERATED" + dir_entry.path().filename().string().substr(file_extension_index);
+		// if (out_filename.starts_with('_'))
+		// 	out_filename = out_filename.substr(1);
+		// std::println(" ->{} ", out_filename);
+		std::filesystem::path proximate_document = std::filesystem::proximate(dir_entry.path(), document_root);
+		std::println("proximate_document: {}", proximate_document.string());
+
+			// files_generated_from_templates.emplace(
+			// 	proximate_document.string().substr(0, proximate_document.string().rfind(".GENERATED")) +
+			// 	proximate_document.string().substr(proximate_document.string().rfind('.')));
+		std::filesystem::path qualified_cache_document_path = document_cache_root / proximate_document.parent_path() / out_filename;
+		std::filesystem::create_directories(qualified_cache_document_path.parent_path());
+
+		std::println("qualified_cache_document_path: {}", qualified_cache_document_path.string());
+		std::ofstream file_output_stream(qualified_cache_document_path);
+		std::string file_line;
+		while (std::getline(file_template_stream, file_line)) {
+			for (auto& option : options) {
+				if (option->includeInFrontend())
+					boost::replace_all(file_line, std::format("CONFIG_{}", option->token), option->string());
+			}
+			if (size_t file_token_i; (file_token_i = file_line.find("FILE_")) != std::string::npos) {
+				size_t file_token_value_i = file_token_i + sizeof "FILE_";
+				// std::println("{}", file_line[file_token_value_i]);
+				if (file_line[file_token_value_i - 1] != '"')
+					throw std::runtime_error("FILE_ macro requires \" characters around path");
+				size_t closing_index = file_line.find('"', file_token_value_i);
+				// std::println("{}", file_line[closing_index]);
+				if (closing_index == std::string::npos)
+					throw std::runtime_error("FILE_ macro missing closing \" character");
+				std::string file_token_value = file_line.substr(file_token_value_i, closing_index - file_token_value_i);
+				// std::println("file_token_value: {}", file_token_value);
+				std::filesystem::path file_token_path = file_token_value;
+				// std::println("file_token_path: {}", file_token_value);
+				std::filesystem::path resolved_file_token_path = dir_entry.path().parent_path() / file_token_path;
+				// std::println("resolved_file_token_path: {}", resolved_file_token_path.string());
+				std::filesystem::path proximate_file_token_path = std::filesystem::proximate(resolved_file_token_path, document_root);
+				if (auto it = manifest_frontend_etags.find(proximate_file_token_path.string()); it != manifest_frontend_etags.end()) {
+					// std::println("Found manifest etag! {}", it->second);
+					file_line.erase(file_token_i, closing_index+1 - file_token_i);
+					file_line.insert(file_token_i, insertExtensionToFileName(file_token_value, it->second));
+				}
+				else
+					throw std::runtime_error(std::format("Etag not found\nPath: {}\n Line: {}", proximate_file_token_path.string(), file_line));
+
+
+				// std::filesystem::path proximate_file_token_path = std::filesystem::proximate(file_token_path);
+				// std::println("resolved_file_token_path: {}", resolved_file_token_path.string());
+				// TODO replace file_token_value with cache-busted version by finding path from map
+				// std::filesystem::path dependency_path = file_token_value;
+			}
+			file_output_stream << file_line << std::endl;
+		}
+		file_output_stream.close();
+		file_template_stream.close();
+	}
+	std::println("Done.");
+}
+
+
+void writeManifest(std::unordered_map<std::string /*target*/, std::string /*etag*/>& manifest_frontend_etags,
+	std::unordered_map<std::string, std::string>* busted_target_to_target,
+	std::string& frontend_etag, const std::filesystem::path& document_root, const std::filesystem::path& document_cache_root, std::filesystem::path manifest_file, const ProgramOptions& additional_options) {
+	// manifest_frontend_etags maps existing relative_path (string) to etag
+	std::optional<std::string> old_combined_hash;
+	bool is_read_only = std::getenv("APPDIR");
+	if (is_read_only) std::println("APPDIR found. Will not write new manifest.json");
+	else              std::println("APPDIR not found, but that's okay. Will write manifest.json");
+	if (std::filesystem::exists(manifest_file)) {
+		std::println("Foound manifest file");
+		std::ifstream manifest_json_in(manifest_file);
+		std::string file_line, json_as_str;
+		while (std::getline(manifest_json_in, file_line))
+			json_as_str += file_line;
+		boost::json::object manifest_obj = boost::json::parse(json_as_str).as_object();
+		for (const auto& frontend_json_entry : manifest_obj.at("frontend").as_object()) {
+			std::filesystem::path frontend_file_path = std::string(frontend_json_entry.key());
+			if (!std::filesystem::is_regular_file(document_root / frontend_file_path))
+				continue;
+			if (fileNameEndsWith(frontend_file_path.filename(), ".template"))
+				continue;
+			if (fileNameEndsWith(frontend_file_path.filename(), ".GENERATED"))
+				continue;
+			// std::filesystem::path frontend_file_path = std::filesystem::proximate(frontend_file.path(), document_root);
+			if (!manifest_frontend_etags.contains(frontend_file_path.string()))
+				manifest_frontend_etags.emplace(std::string(frontend_json_entry.key()), frontend_json_entry.value().as_string());
+		}
+		old_combined_hash = manifest_obj.at("combined_hash").as_string();
+	}
+	else
+
+		std::println("NOT Foound manifest file");
+	// create manifest JSON OBJECT
+	// All frontend files except GENERATED are added to manifest. To detect changes the manifest JSON in memory and the previously used one in the filesystem are hashed; if the hashes are not equal, we know there was a change.
+	boost::json::object manifest_obj, manifest_frontend_json_obj, manifest_options_json_obj;
+	for (const auto& frontend_file : std::filesystem::recursive_directory_iterator(document_root)) {
+		// Should loop through the directory recursively and see if theres any new files not in the manifest. Indeed, there may be no manifest at all yet.
+		// Remember, only non-template, and non-GENERAted allowed in manifest
+		if (!std::filesystem::is_regular_file(frontend_file))
+			continue;
+		if (fileNameEndsWith(frontend_file.path().filename(), ".GENERATED"))
+			continue;
+		// if (fileNameEndsWith(frontend_file.path().filename(), ".template"))
+		// 	continue;
+		std::string new_etag = getEtagFromFile(frontend_file);
+		std::filesystem::path frontend_file_path = std::filesystem::proximate(frontend_file.path(), document_root);
+		if (!manifest_frontend_etags.contains(frontend_file_path.string())) {
+			manifest_frontend_etags.emplace(frontend_file_path.string(), new_etag);
+		}
+		else {
+			if (!is_read_only)
+				manifest_frontend_etags.at(frontend_file_path.string()) = new_etag; // set ETAG, maybe be new or may be old, on existing manifest.json entry.
+			// std::string old_etag = manifest_frontend_etags.at(frontend_file_path.string()); // grabs the etag from the old manifest.json
+		}
+		if (!is_read_only)
+			manifest_frontend_json_obj.emplace(frontend_file_path.string(), new_etag);
+	}
+
+	std::println("manifest_frontend_etags:");
+	for (const auto& target : manifest_frontend_etags) {
+		busted_target_to_target->emplace(FuzeHttp::insertExtensionToFileName(target.first, target.second), target.first);
+		std::println("{} :: {}", target.first, target.second);
+	}
+	bool hash_changed = false;
+	if (!is_read_only) {
+		// for (const auto& option : additional_options.get()) {
+		// 	if (option->includeInFrontend())
+		// 		manifest_options_json_obj.emplace(option->token, option->string());
+		// }
+		manifest_options_json_obj.emplace("options", additional_options.getAllFrontendAsString());
+		// options are hashed, because frontend templates might use their CONFIG_... values
+		std::string options_hash = getHash<boost::hash2::md5_128>(boost::json::serialize(manifest_options_json_obj));
+		std::string frontend_hash = getHash<boost::hash2::md5_128>(boost::json::serialize(manifest_frontend_json_obj));
+		frontend_etag = frontend_hash;
+		std::string new_combined_hash = getHash<boost::hash2::md5_128>(options_hash + frontend_hash);
+		manifest_obj.emplace("frontend", manifest_frontend_json_obj);
+		manifest_obj.emplace("combined_hash", new_combined_hash);
+		std::string new_json_as_str = boost::json::serialize(manifest_obj);
+		std::ofstream manifest_json_out(manifest_file);
+		manifest_json_out.write(new_json_as_str.c_str(), new_json_as_str.length());
+		hash_changed = !old_combined_hash || (old_combined_hash.value() != new_combined_hash);
+	}
+	if (is_read_only || hash_changed)
+		FuzeHttp::applyOptionsToTemplates(additional_options.get(), document_root, document_cache_root, manifest_frontend_etags);
+	else
+		std::println("No changes to frontend detected; skipping applyOptionsToTemplates.");
+} // writeManifest
+std::unordered_set<std::string> getFilesGeneratedFromTemplates(const std::filesystem::path& document_cache_root) {
+	std::unordered_set<std::string> files_generated_from_templates;
+	for (const auto& frontend_file : std::filesystem::recursive_directory_iterator(document_cache_root)) {
+		if (!std::filesystem::is_regular_file(frontend_file))
+			continue;
+		std::filesystem::path proximate_path = std::filesystem::proximate(frontend_file.path(), document_cache_root);
+
+		if (fileNameEndsWith(proximate_path.filename(), ".GENERATED")) {
+			files_generated_from_templates.emplace(
+				proximate_path.string().substr(0, proximate_path.string().rfind(".GENERATED")) +
+				proximate_path.string().substr(proximate_path.string().rfind('.')));
+		}
+	}
+	for (const std::string& target : files_generated_from_templates)
+		std::println("Target to file generated from template: \t{}", target);
+	std::println("done.");
+	return files_generated_from_templates;
+} // getFilesGeneratedFromTemplates()
+}

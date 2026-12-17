@@ -21,6 +21,14 @@ public:
 	virtual ~Migration() = default;
 	virtual void makeMigration(FuzeDBI::Connection* fuze_dbi) { std::println("TEST migrating to {}", version_string); };
 	const std::string version_string;
+	static void promptUserAndMaybeCancel(const std::string prompt_message) {
+		std::println("{}", prompt_message);
+		std::print("Proceed? (Y/n): ");
+		std::string response;
+		std::getline(std::cin, response);
+		if (!(response.empty() || response[0] == 'Y' || response[0] == 'y'))
+			throw std::runtime_error("Operation cancelled.");
+	}
 };
 // template<typename T>
 // concept IsSmartMigration
@@ -81,12 +89,7 @@ public:
 		if (!std::filesystem::exists(template_path))
 			throw std::runtime_error("Error: database template not found");
 	#ifdef FUZEDBI_POSTGRES
-		std::println("It appears you are setting up the PostgreSQL database for the first time. Please ensure that the database is empty and the user has full read/write permissions.");
-		std::print("Proceed? (Y/n): ");
-		std::string response;
-		std::getline(std::cin, response);
-		if (!(response.empty() || response[0] == 'Y' || response[0] == 'y'))
-			throw std::runtime_error("Database setup cancelled by user");
+		Migration::promptUserAndMaybeCancel("It appears you are setting up the PostgreSQL database for the first time. Please ensure that the database is empty and the user has full read/write permissions.");
 	#endif
 		std::ifstream sqlite_template_file(template_path.string());
 		std::string line;
@@ -121,16 +124,8 @@ public:
 			if (database_version_string < migration->version_string) {
 				if (migrations_needed != 2) {
 					migrations_needed = 1;
-					std::println("Database migrations need to be made. It is recommended to backup the database before proceeding.");
-					std::print("Proceed? (Y/n): ");
-					std::string response;
-					std::getline(std::cin, response);
-					if (response.empty() || response[0] == 'Y' || response[0] == 'y')
-						migrations_needed = 2;
-					else {
-						throw "Database migration cancelled by user";
-						break;
-					}
+					Migration::promptUserAndMaybeCancel("Database migrations need to be made. It is recommended to backup the database before proceeding.");
+					migrations_needed = 2;
 				}
 				migration->makeMigration(fuze_dbi);
 			}

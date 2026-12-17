@@ -188,6 +188,16 @@ public:
 	void addOption(std::unique_ptr<ProgramOptionBase> program_option) {
 		this->program_options.push_back(std::move(program_option));
 	}
+	std::string getAllFrontendAsString() const {
+		std::string consolidated;
+		for (const auto& option : program_options) {
+			if (option->includeInFrontend()) {
+				std::println("[ProgramOptions] {}\t = {},", option->token, option->string());
+				consolidated += std::format("{}={},", option->token, option->string());
+			}
+		}
+		return consolidated;
+	}
 	EasyOptionAdder addOptions() { return EasyOptionAdder(this); }
 	std::vector<std::unique_ptr<ProgramOptionBase>>& get() { return program_options; }
 	const std::vector<std::unique_ptr<ProgramOptionBase>>& get() const { return program_options; }

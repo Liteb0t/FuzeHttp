@@ -210,7 +210,7 @@ private:
 		// If path leads to target of .GENERATED file, add the filename extension
 		else if (auto it = state->files_generated_from_templates.find(target); it != state->files_generated_from_templates.end()) {
 			target = FuzeHttp::insertExtensionToFileName(*it, ".GENERATED");
-			res.file = state->getDocumentRoot() / target;
+			res.file = state->getDocumentCacheRoot() / target;
 			res.headers.emplace("Cache-Control", "no-cache");
 		}
 		std::println("[showMainPage] will serve {}", target);
